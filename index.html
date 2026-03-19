@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EKG Mastery — First Principles Learning System</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: #080e1a; color: #e2e8f0; overflow-x: hidden; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: #080e1a; }
+  ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 2px; }
+  button { font-family: 'DM Sans', sans-serif; }
+  @keyframes drawLine { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .fade-in { animation: fadeIn 0.3s ease forwards; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, useMemo, useReducer } = React;
+
+// ============================================================
+// EKG MASTERY — First-Principles EKG Learning System (80/20)
+// ============================================================
+
+// --- PERSISTENCE HELPERS ---
+function saveState(state) {
+  try {
+    const toSave = {
+      foundationProgress: state.foundationProgress,
+      srCards: state.srCards,
+      drillHistory: state.drillHistory,
+      xp: state.xp,
+      streak: state.streak,
+      lastDrillDate: state.lastDrillDate,
+      totalDrills: state.totalDrills,
+      correctDrills: state.correctDrills,
+      masteredRhythms: state.masteredRhythms,
+    };
+    localStorage.setItem('ekg-mastery-save', JSON.stringify(toSave));
+  } catch(e) {}
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem('ekg-mastery-save');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return null;
+}
+
+// --- SVG WAVEFORM DATA ---
+const WAVEFORMS = {
+  nsr: "M 0,50 L 20,50 Q 25,50 27,40 L 30,20 Q 32,10 35,50 L 40,50 L 42,48 L 44,55 L 45,10 L 47,90 L 49,35 L 52,50 L 60,50 Q 65,50 68,35 L 72,35 Q 75,50 78,50 L 100,50",
+  afib: "M 0,52 L 5,48 L 8,53 L 12,47 L 15,51 L 18,49 L 22,52 L 24,48 L 26,55 L 27,10 L 29,90 L 31,35 L 34,50 L 42,51 L 45,48 L 48,53 L 52,47 L 55,52 L 57,48 L 60,54 L 61,12 L 63,88 L 65,37 L 68,50 L 78,49 L 80,52 L 83,47 L 86,53 L 88,15 L 90,85 L 92,38 L 95,50 L 100,51",
+  aflutter: "M 0,45 Q 5,30 10,45 Q 15,60 20,45 Q 25,30 28,45 L 29,12 L 31,88 L 33,38 L 36,48 Q 41,30 46,48 Q 51,65 56,48 Q 61,30 64,48 L 65,14 L 67,86 L 69,40 L 72,48 Q 77,30 82,48 Q 87,65 92,48 L 93,16 L 95,84 L 97,42 L 100,48",
+  stemi: "M 0,50 L 20,50 Q 25,50 27,42 L 30,22 Q 32,12 35,50 L 40,50 L 42,48 L 44,52 L 45,8 L 47,92 L 49,30 L 52,35 L 60,33 Q 65,32 68,28 L 72,28 Q 78,30 82,50 L 100,50",
+  stdep: "M 0,50 L 20,50 Q 25,50 27,42 L 30,22 Q 32,12 35,50 L 40,50 L 42,48 L 44,52 L 45,10 L 47,90 L 49,38 L 52,60 L 58,62 Q 65,63 70,55 L 75,45 Q 80,50 85,50 L 100,50",
+  vtach: "M 0,20 L 4,80 L 8,15 L 12,85 L 16,18 L 20,82 L 24,20 L 28,80 L 32,15 L 36,85 L 40,18 L 44,82 L 48,20 L 52,80 L 56,15 L 60,85 L 64,18 L 68,82 L 72,20 L 76,80 L 80,15 L 84,85 L 88,18 L 92,82 L 96,20 L 100,80",
+  vfib: "M 0,50 Q 3,20 6,55 Q 9,80 12,40 Q 15,15 18,60 Q 21,85 24,35 Q 27,10 30,65 Q 33,90 36,30 Q 39,5 42,70 Q 45,95 48,25 Q 51,5 54,75 Q 57,90 60,45 Q 63,10 66,60 Q 69,85 72,35 Q 75,15 78,70 Q 81,90 84,40 Q 87,10 90,55 Q 93,80 96,30 L 100,55",
+  hb1: "M 0,50 L 15,50 Q 18,50 20,40 L 23,20 Q 25,10 28,50 L 38,50 L 40,48 L 42,55 L 43,10 L 45,90 L 47,35 L 50,50 Q 55,50 58,35 L 62,35 Q 65,50 68,50 L 100,50",
+  hb2t1: "M 0,50 L 8,50 Q 10,42 12,30 Q 14,20 16,50 L 22,50 L 23,48 L 24,10 L 26,90 L 28,35 L 31,50 L 38,50 Q 41,42 44,30 Q 47,20 50,50 L 60,50 Q 62,42 64,30 Q 66,20 68,50 L 80,50 Q 82,42 84,30 Q 86,20 88,50 L 100,50",
+  hb2t2: "M 0,50 L 8,50 Q 10,42 12,30 Q 14,20 16,50 L 22,50 L 23,10 L 25,90 L 27,35 L 30,50 L 40,50 Q 42,42 44,30 Q 46,20 48,50 L 58,50 L 59,10 L 61,90 L 63,35 L 66,50 L 76,50 Q 78,42 80,30 Q 82,20 84,50 L 100,50",
+  hb3: "M 0,50 L 5,50 Q 7,42 9,30 Q 11,20 13,50 L 20,50 L 22,50 Q 24,42 26,30 Q 28,20 30,50 L 33,50 L 34,15 L 36,85 L 38,40 L 41,50 Q 43,42 45,30 Q 47,20 49,50 L 55,50 Q 57,42 59,30 Q 61,20 63,50 L 70,50 L 71,15 L 73,85 L 75,40 L 78,50 L 100,50",
+  rbbb: "M 0,50 L 20,50 Q 25,50 27,42 L 30,22 Q 32,12 35,50 L 40,50 L 42,48 L 43,15 L 45,85 L 46,20 L 48,60 L 50,50 L 55,50 Q 60,50 65,38 L 70,38 Q 75,50 80,50 L 100,50",
+  lbbb: "M 0,50 L 20,50 Q 25,50 27,42 L 30,22 Q 32,12 35,50 L 40,50 L 41,48 L 42,80 L 44,15 L 46,85 L 48,20 L 51,50 L 55,50 Q 60,50 65,62 L 70,62 Q 75,50 80,50 L 100,50",
+  sbrad: "M 0,50 L 30,50 Q 35,50 37,40 L 40,20 Q 42,10 45,50 L 50,50 L 52,48 L 54,55 L 55,10 L 57,90 L 59,35 L 62,50 Q 67,50 70,35 L 74,35 Q 77,50 80,50 L 100,50",
+  stach: "M 0,50 Q 3,42 5,30 Q 7,20 9,50 L 12,50 L 13,48 L 14,10 L 16,90 L 18,35 L 20,50 Q 22,42 24,35 L 27,35 Q 29,50 30,50 Q 33,42 35,30 Q 37,20 39,50 L 42,50 L 43,48 L 44,10 L 46,90 L 48,35 L 50,50 Q 52,42 54,35 L 57,35 Q 59,50 60,50 Q 63,42 65,30 Q 67,20 69,50 L 72,50 L 73,48 L 74,10 L 76,90 L 78,35 L 80,50 Q 82,42 84,35 L 87,35 Q 89,50 90,50 L 100,50",
+  hyperK: "M 0,50 L 20,50 Q 25,50 27,42 L 30,22 Q 32,12 35,50 L 38,50 L 40,10 L 42,90 L 44,35 L 47,50 Q 52,50 55,20 L 60,15 Q 65,20 70,50 L 100,50",
+  hypoK: "M 0,50 L 20,50 Q 25,50 27,42 L 30,22 Q 32,12 35,50 L 40,50 L 42,48 L 44,55 L 45,10 L 47,90 L 49,35 L 52,50 L 58,52 Q 62,55 65,48 L 68,40 Q 72,50 78,55 Q 82,52 85,50 L 90,50 Q 92,48 95,42 L 100,50",
+  svt: "M 0,50 Q 2,48 3,10 L 5,90 L 7,35 L 9,50 Q 11,42 13,35 Q 15,50 16,50 Q 18,48 19,10 L 21,90 L 23,35 L 25,50 Q 27,42 29,35 Q 31,50 32,50 Q 34,48 35,10 L 37,90 L 39,35 L 41,50 Q 43,42 45,35 Q 47,50 48,50 Q 50,48 51,10 L 53,90 L 55,35 L 57,50 Q 59,42 61,35 Q 63,50 64,50 Q 66,48 67,10 L 69,90 L 71,35 L 73,50 Q 75,42 77,35 Q 79,50 80,50 Q 82,48 83,10 L 85,90 L 87,35 L 89,50 L 100,50",
+  wpw: "M 0,50 L 15,50 Q 18,50 20,42 L 22,30 Q 24,22 26,50 L 28,50 L 29,48 L 30,42 L 32,15 L 34,85 L 36,22 L 39,55 L 42,50 Q 47,50 50,38 L 54,38 Q 57,50 60,50 L 100,50",
+  pac: "M 0,50 L 15,50 Q 18,50 20,40 L 23,20 Q 25,10 28,50 L 33,50 L 35,48 L 37,55 L 38,10 L 40,90 L 42,35 L 45,50 L 50,50 Q 52,45 54,38 Q 55,32 57,50 L 59,50 L 60,48 L 61,12 L 63,88 L 65,37 L 68,50 Q 73,50 76,36 L 80,36 Q 83,50 86,50 L 100,50",
+  pvc: "M 0,50 L 15,50 Q 18,50 20,40 L 23,20 Q 25,10 28,50 L 33,50 L 35,48 L 37,55 L 38,10 L 40,90 L 42,35 L 45,50 L 50,50 L 51,10 L 55,90 L 57,15 L 60,80 L 62,50 L 75,50 Q 78,50 80,40 L 83,20 Q 85,10 88,50 L 93,50 L 95,48 L 97,55 L 98,10 L 100,90",
+};
+
+const RHYTHMS = [
+  { id: "nsr", name: "Normal Sinus Rhythm", tier: 1, urgency: "none", waveform: WAVEFORMS.nsr,
+    criteria: { rate: "60-100 bpm", rhythm: "Regular", pWave: "Present, upright in II", pr: "0.12-0.20s", qrs: "<0.12s", st: "Isoelectric" },
+    physiology: "The SA node fires at 60-100 bpm. The impulse travels through the atria (P wave), pauses at the AV node (PR interval), then zips down the His-Purkinje system to depolarize both ventricles simultaneously (narrow QRS). The ventricles then reset (T wave). This is the healthy default — everything firing in the right order at the right speed.",
+    quickTrick: "P before every QRS, QRS after every P, rate 60-100. The 'control' to compare everything against.",
+    significance: "Normal — the healthy baseline rhythm.",
+    mimics: "Sinus arrhythmia (rate varies with breathing but is otherwise normal)." },
+  { id: "afib", name: "Atrial Fibrillation", tier: 1, urgency: "moderate", waveform: WAVEFORMS.afib,
+    criteria: { rate: "Variable (60-180)", rhythm: "Irregularly irregular", pWave: "Absent — chaotic baseline", pr: "Not measurable", qrs: "<0.12s", st: "Normal or variable" },
+    physiology: "Instead of the SA node leading, hundreds of chaotic electrical foci fire randomly throughout the atria. No single organized depolarization wave occurs — so there's no P wave, just a squiggly, fibrillating baseline. The AV node gets bombarded and lets impulses through at random intervals, making the ventricular rhythm 'irregularly irregular.'",
+    quickTrick: "No P waves + irregularly irregular rhythm = AFib. The RR intervals are never the same twice.",
+    significance: "Most common sustained arrhythmia. Risk of blood clot formation in fibrillating atria → stroke risk. Often requires anticoagulation and rate/rhythm control.",
+    mimics: "Atrial flutter with variable block, multifocal atrial tachycardia (MAT)." },
+  { id: "aflutter", name: "Atrial Flutter", tier: 1, urgency: "moderate", waveform: WAVEFORMS.aflutter,
+    criteria: { rate: "Atrial ~300, Ventricular depends on block ratio", rhythm: "Regular (usually)", pWave: "Sawtooth flutter waves", pr: "Not applicable", qrs: "<0.12s", st: "Hidden by flutter waves" },
+    physiology: "A single re-entrant circuit loops around the right atrium at ~300 bpm, creating a 'sawtooth' pattern of flutter waves. The AV node can't conduct 300 impulses/min, so it blocks in a ratio (2:1, 3:1, 4:1). With 2:1 block: ventricular rate ≈ 150 bpm.",
+    quickTrick: "Sawtooth baseline + ventricular rate around 150? Think flutter with 2:1 block.",
+    significance: "Similar stroke risk to AFib. Often converts to AFib. Highly amenable to ablation therapy.",
+    mimics: "AFib, sinus tachycardia (at 150 bpm, always consider hidden flutter waves)." },
+  { id: "stemi", name: "STEMI", tier: 1, urgency: "critical", waveform: WAVEFORMS.stemi,
+    criteria: { rate: "Variable", rhythm: "Usually regular sinus", pWave: "Usually present", pr: "Normal", qrs: "May widen", st: "Elevated ≥1mm in contiguous leads" },
+    physiology: "A coronary artery is acutely blocked. The downstream heart muscle is dying and leaking intracellular ions, creating a 'current of injury.' This voltage leak shows up as ST segment elevation. The affected leads tell you WHICH artery is blocked: II/III/aVF = RCA (inferior), V1-V4 = LAD (anterior), I/aVL/V5-V6 = circumflex (lateral).",
+    quickTrick: "ST elevation in 2+ contiguous leads = STEMI until proven otherwise. Check reciprocal ST depression.",
+    significance: "LIFE-THREATENING EMERGENCY. 'Time is muscle' — requires emergent PCI.",
+    mimics: "Pericarditis (diffuse ST elevation), benign early repolarization, LVH strain, Takotsubo." },
+  { id: "stdep", name: "ST Depression / Ischemia", tier: 1, urgency: "high", waveform: WAVEFORMS.stdep,
+    criteria: { rate: "Variable", rhythm: "Variable", pWave: "Usually present", pr: "Normal", qrs: "Normal", st: "Depressed ≥0.5mm" },
+    physiology: "The coronary artery is narrowed but not fully blocked. The heart muscle is starved of oxygen (ischemic) but still alive. The subendocardial layer suffers most, creating a voltage gradient that pulls the ST segment downward.",
+    quickTrick: "Horizontal or downsloping ST depression ≥0.5mm, especially with symptoms.",
+    significance: "Indicates active myocardial ischemia. NSTEMI if troponin elevated. Requires urgent evaluation.",
+    mimics: "Digoxin effect, LVH strain, hypokalemia, rate-related changes." },
+  { id: "vtach", name: "Ventricular Tachycardia", tier: 1, urgency: "critical", waveform: WAVEFORMS.vtach,
+    criteria: { rate: "100-250 bpm", rhythm: "Regular (monomorphic)", pWave: "Absent or dissociated", pr: "N/A", qrs: "Wide >0.12s", st: "N/A — obscured" },
+    physiology: "The ventricle itself generates rapid impulses, bypassing the normal His-Purkinje highway. Because the signal spreads cell-to-cell through ventricular muscle (slow), the QRS is wide. The ventricles beat so fast they can't fill properly.",
+    quickTrick: "Wide complex tachycardia = VTach until proven otherwise. If unstable, treat as VTach. Period.",
+    significance: "LIFE-THREATENING. Can degenerate into VFib at any moment. Requires immediate cardioversion if unstable.",
+    mimics: "SVT with aberrancy, SVT with WPW. When in doubt → treat as VTach." },
+  { id: "vfib", name: "Ventricular Fibrillation", tier: 1, urgency: "critical", waveform: WAVEFORMS.vfib,
+    criteria: { rate: "Unmeasurable", rhythm: "Chaotic", pWave: "None", pr: "None", qrs: "None — chaotic", st: "N/A" },
+    physiology: "Multiple areas of the ventricles fire randomly and chaotically. No organized contraction occurs — the ventricles just quiver uselessly. Zero cardiac output. The patient is clinically dead unless defibrillation restores organized rhythm.",
+    quickTrick: "Chaotic squiggly line with no identifiable QRS = VFib. Check the patient — if unresponsive, CPR + defibrillate.",
+    significance: "CARDIAC ARREST. Immediately fatal without CPR and defibrillation.",
+    mimics: "Artifact (loose lead), torsades de pointes, coarse VFib can look like VTach." },
+  { id: "hb1", name: "1st Degree Heart Block", tier: 1, urgency: "low", waveform: WAVEFORMS.hb1,
+    criteria: { rate: "60-100", rhythm: "Regular", pWave: "Present, 1:1", pr: ">0.20s (prolonged)", qrs: "<0.12s", st: "Normal" },
+    physiology: "Every atrial impulse reaches the ventricles, but the AV node conducts more slowly than normal. The PR interval stretches beyond 0.20 seconds, but no beats are actually dropped.",
+    quickTrick: "Every P has a QRS, but the PR is long (>1 large box). The simplest heart block.",
+    significance: "Usually benign. Monitor — can progress to higher-degree blocks.",
+    mimics: "Normal PR at the upper limit." },
+  { id: "hb2t1", name: "2nd Degree Type I (Wenckebach)", tier: 1, urgency: "low", waveform: WAVEFORMS.hb2t1,
+    criteria: { rate: "Variable", rhythm: "Irregular — grouped beating", pWave: "More P's than QRS", pr: "Progressively lengthens then drops", qrs: "<0.12s", st: "Normal" },
+    physiology: "The AV node gets increasingly 'tired' with each beat. Each successive impulse takes longer to get through (PR lengthens), until one beat is completely blocked (dropped QRS). Then the AV node 'resets' and the cycle starts over.",
+    quickTrick: "'Longer, longer, longer... DROP! Then you have a Wenckebach.'",
+    significance: "Usually benign, especially in athletes and during sleep. Rarely needs pacing.",
+    mimics: "2nd degree Type II (look for constant PR before the drop)." },
+  { id: "hb2t2", name: "2nd Degree Type II (Mobitz II)", tier: 1, urgency: "high", waveform: WAVEFORMS.hb2t2,
+    criteria: { rate: "Variable, often slow", rhythm: "Irregular — sudden dropped beats", pWave: "More P's than QRS", pr: "Constant before drop", qrs: "Often wide", st: "Normal" },
+    physiology: "The conduction system BELOW the AV node intermittently fails completely. The PR stays the same, then suddenly a QRS is dropped with no warning. The block is infranodal — more dangerous, can progress to complete heart block.",
+    quickTrick: "Constant PR, constant PR, then suddenly a DROPPED QRS. PR doesn't change — that's the key.",
+    significance: "DANGEROUS. High risk of progressing to complete heart block. Usually requires pacemaker.",
+    mimics: "2nd degree Type I, high-grade AV block." },
+  { id: "hb3", name: "3rd Degree (Complete) Heart Block", tier: 1, urgency: "critical", waveform: WAVEFORMS.hb3,
+    criteria: { rate: "Atrial normal, Ventricular 20-60", rhythm: "P's regular, QRS regular, independent", pWave: "Present, marching through", pr: "Variable — no relationship", qrs: "Narrow or wide", st: "Variable" },
+    physiology: "Complete electrical divorce between atria and ventricles. NO impulses get through. Atria fire at their own rate, ventricles are rescued by a slower backup pacemaker. P waves and QRS complexes march independently at different rates.",
+    quickTrick: "P waves and QRS both regular but at DIFFERENT rates with NO consistent PR interval. Complete dissociation.",
+    significance: "EMERGENCY. Ventricular rate dangerously slow. Requires pacemaker.",
+    mimics: "AV dissociation from other causes, high-degree 2nd degree block." },
+  { id: "rbbb", name: "Right Bundle Branch Block", tier: 1, urgency: "low", waveform: WAVEFORMS.rbbb,
+    criteria: { rate: "Any", rhythm: "Any", pWave: "Normal", pr: "Normal", qrs: "Wide >0.12s, rsR' in V1", st: "Discordant" },
+    physiology: "The right bundle branch is blocked. Left ventricle depolarizes normally, then impulse travels cell-to-cell to the right ventricle — widening QRS. In V1: initial r (left), then R' (delayed right) = 'rabbit ears'.",
+    quickTrick: "'MaRRoW' — V1 rsR' (M-shaped), V6 wide S (W-shaped). Rabbit ears in V1.",
+    significance: "Can be normal variant. Also PE, ASD, coronary disease. New RBBB warrants investigation.",
+    mimics: "Incomplete RBBB, Brugada syndrome." },
+  { id: "lbbb", name: "Left Bundle Branch Block", tier: 1, urgency: "moderate", waveform: WAVEFORMS.lbbb,
+    criteria: { rate: "Any", rhythm: "Any", pWave: "Normal", pr: "Normal", qrs: "Wide >0.12s, broad R in I/V5-V6", st: "Discordant" },
+    physiology: "Left bundle blocked. Right ventricle depolarizes first, then impulse crawls to the left ventricle. Wide notched R in lateral leads, deep S in V1. NEW LBBB in chest pain = STEMI equivalent.",
+    quickTrick: "'WiLLiaM' — V1 W shape, V6 M shape. No septal q in I/V6.",
+    significance: "Almost always pathological. NEW LBBB + chest pain = treat as STEMI.",
+    mimics: "Ventricular paced rhythm, LVH with strain." },
+  { id: "sbrad", name: "Sinus Bradycardia", tier: 1, urgency: "low", waveform: WAVEFORMS.sbrad,
+    criteria: { rate: "<60 bpm", rhythm: "Regular", pWave: "Present, upright in II", pr: "0.12-0.20s", qrs: "<0.12s", st: "Normal" },
+    physiology: "Exactly like NSR, except the SA node fires slower than 60 bpm. Common in athletes, sleep, beta blockers, hypothyroidism.",
+    quickTrick: "Looks exactly like NSR but rate <60. If morphology is normal and it's just slow — sinus brady.",
+    significance: "Often physiological. Concerning if symptomatic or very slow (<40).",
+    mimics: "Junctional rhythm, complete heart block with junctional escape." },
+  { id: "stach", name: "Sinus Tachycardia", tier: 1, urgency: "low", waveform: WAVEFORMS.stach,
+    criteria: { rate: "100-160 bpm", rhythm: "Regular", pWave: "Present (may merge with T)", pr: "Normal", qrs: "<0.12s", st: "Normal or rate-related" },
+    physiology: "The SA node fires faster than 100 bpm. It's the correct response to a stimulus: exercise, fever, pain, dehydration, anemia, sepsis, PE. Always ask WHY.",
+    quickTrick: "NSR pattern, just fast. ALWAYS ask WHY — sinus tach is a response, not a diagnosis.",
+    significance: "Usually physiological response. Fix the cause, not the rate.",
+    mimics: "Atrial flutter with 2:1 block (at ~150), SVT." },
+  { id: "hyperK", name: "Hyperkalemia", tier: 1, urgency: "critical", waveform: WAVEFORMS.hyperK,
+    criteria: { rate: "Variable, often slow", rhythm: "Variable", pWave: "Flattened → absent", pr: "Prolonged → absent", qrs: "Widened", st: "Peaks into T wave" },
+    physiology: "Elevated K⁺ alters membrane potential. Progression: Peaked T waves → flat P → wide QRS → sine wave → arrest. Each stage reflects worsening cellular dysfunction.",
+    quickTrick: "Tall peaked T waves = earliest sign. Wide QRS + no P waves in slow rhythm → think hyperK immediately.",
+    significance: "LIFE-THREATENING. Requires emergent IV calcium, insulin+glucose, albuterol, dialysis.",
+    mimics: "Normal peaked T variants, acute posterior MI, benign early repolarization." },
+  { id: "hypoK", name: "Hypokalemia", tier: 1, urgency: "moderate", waveform: WAVEFORMS.hypoK,
+    criteria: { rate: "Variable", rhythm: "Variable — increased ectopy", pWave: "Normal", pr: "Normal or slightly prolonged", qrs: "Normal", st: "Depressed" },
+    physiology: "Low K⁺ hyperpolarizes cells, prolonging repolarization → ST depression, T flattening, U waves. Severe hypoK increases arrhythmia risk including torsades.",
+    quickTrick: "Flattened T + prominent U waves + ST depression. 'No pot, U (wave) are flat.'",
+    significance: "Increases arrhythmia risk, especially on digoxin. Replace K⁺ gradually.",
+    mimics: "Digoxin effect, LVH strain." },
+  { id: "svt", name: "SVT", tier: 1, urgency: "moderate", waveform: WAVEFORMS.svt,
+    criteria: { rate: "150-250 bpm", rhythm: "Regular", pWave: "Absent or retrograde", pr: "Short or unidentifiable", qrs: "<0.12s (narrow)", st: "Rate-related" },
+    physiology: "A re-entrant circuit above the ventricles creates a self-sustaining loop at 150-250 bpm. Uses normal His-Purkinje system → narrow QRS. P waves hidden or absent.",
+    quickTrick: "Narrow, very regular, fast (150+), no visible P waves. Vagal maneuvers or adenosine terminates it abruptly.",
+    significance: "Rarely life-threatening but symptomatic. Vagal → adenosine → cardioversion. Ablation is curative.",
+    mimics: "Sinus tach (gradual onset vs sudden), atrial flutter with 2:1, VTach if aberrant." },
+  { id: "wpw", name: "Wolff-Parkinson-White (WPW)", tier: 2, urgency: "moderate", waveform: WAVEFORMS.wpw,
+    criteria: { rate: "Variable", rhythm: "Regular (in sinus)", pWave: "Present", pr: "Short <0.12s", qrs: "Wide — delta wave", st: "Secondary changes" },
+    physiology: "An accessory pathway bypasses the AV node. Impulse arrives at ventricle early (short PR) and starts depolarizing muscle directly (delta wave) before normal conduction arrives.",
+    quickTrick: "Triad: Short PR + Delta wave + Wide QRS. 'The impulse takes a shortcut.'",
+    significance: "Risk of rapid conduction during AFib → VFib. AV nodal blockers CONTRAINDICATED in WPW + AFib.",
+    mimics: "LBBB, LVH, prior MI (pseudo-Q waves)." },
+  { id: "pac", name: "Premature Atrial Contraction", tier: 2, urgency: "none", waveform: WAVEFORMS.pac,
+    criteria: { rate: "Variable", rhythm: "Irregular — early beats", pWave: "Different morphology on early beat", pr: "May differ", qrs: "<0.12s", st: "Normal" },
+    physiology: "An ectopic atrial focus fires early. Different P wave shape, but conducts normally through ventricles → narrow QRS. Followed by a compensatory pause.",
+    quickTrick: "Early beat, narrow QRS, oddly-shaped P wave, then a pause.",
+    significance: "Very common, almost always benign. Can trigger SVT/AFib in susceptible individuals.",
+    mimics: "PVCs, junctional premature beats." },
+  { id: "pvc", name: "Premature Ventricular Contraction", tier: 2, urgency: "low", waveform: WAVEFORMS.pvc,
+    criteria: { rate: "Variable", rhythm: "Irregular — early beats", pWave: "None before PVC", pr: "N/A", qrs: "Wide >0.12s, bizarre", st: "Discordant" },
+    physiology: "Ectopic ventricular focus fires early. Spreads cell-to-cell (not via fast conduction) → wide, bizarre QRS. T wave deflects opposite to QRS. Full compensatory pause follows.",
+    quickTrick: "Early, wide, bizarre QRS with no preceding P wave, followed by a pause.",
+    significance: "Isolated PVCs usually benign. Frequent (>10%) can cause cardiomyopathy. Concerning if multifocal or R-on-T.",
+    mimics: "PACs with aberrant conduction, escape beats (come LATE not early)." },
+];
+
+const FOUNDATIONS = [
+  { id: "electrical-heart", title: "The Electrical Heart", subtitle: "What you're actually looking at", icon: "⚡",
+    content: [
+      { type: "concept", text: "The heart is an electrical pump. An EKG measures tiny voltage changes on your skin as electrical impulses travel through the heart muscle, causing it to contract in a coordinated sequence." },
+      { type: "keypoint", label: "The Conduction Pathway", text: "SA Node → Atrial muscle → AV Node (deliberate pause) → Bundle of His → Left & Right Bundle Branches → Purkinje Fibers → Ventricular muscle" },
+      { type: "mapping", items: [
+        { wave: "P wave", meaning: "Atrial depolarization — the atria contract" },
+        { wave: "PR interval", meaning: "AV node delay — lets atria finish before ventricles fire" },
+        { wave: "QRS complex", meaning: "Ventricular depolarization — both ventricles contract" },
+        { wave: "ST segment", meaning: "Plateau phase — all ventricular cells depolarized" },
+        { wave: "T wave", meaning: "Ventricular repolarization — ventricles reset" },
+      ]},
+      { type: "insight", text: "Every abnormal EKG is a disruption somewhere in this sequence. Understand the normal pathway, and you can reason through any abnormality." }
+    ] },
+  { id: "leads-perspective", title: "Leads & Perspective", subtitle: "Why the same beat looks different in 12 leads", icon: "📐",
+    content: [
+      { type: "concept", text: "Each of the 12 leads is a 'camera angle' looking at the heart's electrical activity from a different direction. The SAME heartbeat produces different shapes depending on the viewing angle." },
+      { type: "keypoint", label: "The Vector Principle", text: "Toward a lead → upward deflection. Away → downward. Perpendicular → flat/biphasic. This single rule explains why every lead looks different." },
+      { type: "mapping", items: [
+        { wave: "II, III, aVF", meaning: "Inferior wall (right coronary territory)" },
+        { wave: "V1-V4", meaning: "Anterior/septal wall (LAD territory)" },
+        { wave: "I, aVL, V5-V6", meaning: "Lateral wall (circumflex territory)" },
+        { wave: "aVR", meaning: "Right shoulder — almost everything negative" },
+      ]},
+      { type: "insight", text: "This is why STEMI localization works: ST elevation in leads II, III, aVF = inferior wall injury → right coronary artery. The leads are your map to the anatomy." }
+    ] },
+  { id: "rate-rhythm", title: "Rate & Rhythm", subtitle: "The two most fundamental questions", icon: "🥁",
+    content: [
+      { type: "concept", text: "Before waveform morphology, answer: (1) What is the rate? (2) Is the rhythm regular or irregular? These two alone narrow your differential dramatically." },
+      { type: "keypoint", label: "Calculating Rate", text: "Method 1: 300 ÷ large boxes between R-R (regular rhythms). Method 2: Count QRS in 6-second strip × 10 (irregular rhythms)." },
+      { type: "keypoint", label: "The Key Question", text: "Is there a P before every QRS? Is there a QRS after every P? YES to both = normal connection. NO = conduction problem or abnormal origin." },
+      { type: "insight", text: "Rate + Rhythm + P-QRS relationship answers 80% of EKG questions before you even look at intervals or ST segments." }
+    ] },
+  { id: "intervals", title: "Intervals & Segments", subtitle: "The timing tells the story", icon: "⏱️",
+    content: [
+      { type: "concept", text: "Each interval represents a specific conduction phase. Too long or too short tells you exactly WHERE the system is misbehaving." },
+      { type: "mapping", items: [
+        { wave: "PR (0.12-0.20s)", meaning: "AV conduction time. Long = AV block. Short = pre-excitation (WPW)." },
+        { wave: "QRS (<0.12s)", meaning: "Ventricular depolarization. Wide = BBB or ventricular origin." },
+        { wave: "QT (rate-dependent)", meaning: "Prolonged = Torsades risk. Caused by drugs, electrolytes, genetics." },
+        { wave: "ST segment", meaning: "Elevation = acute injury (STEMI). Depression = ischemia. Should be flat." },
+      ]},
+      { type: "insight", text: "The ST segment deserves special attention: ANY deviation — up or down — is a red flag. Elevation = think STEMI. Depression = think ischemia." }
+    ] },
+  { id: "axis", title: "Axis Determination", subtitle: "Where is the electricity pointing?", icon: "🧭",
+    content: [
+      { type: "concept", text: "The cardiac axis is the overall direction of ventricular depolarization. Normal axis points down-left (toward the large left ventricle). Deviation tells you something is pulling the vector off course." },
+      { type: "keypoint", label: "Quick 2-Lead Method", text: "Lead I and aVF: Both (+) = normal. I(+) aVF(−) = left deviation. I(−) aVF(+) = right deviation. Both (−) = extreme axis." },
+      { type: "mapping", items: [
+        { wave: "Normal (-30° to +90°)", meaning: "I(+) aVF(+). Healthy conduction." },
+        { wave: "Left axis deviation", meaning: "I(+) aVF(−). LAFB, LVH, inferior MI." },
+        { wave: "Right axis deviation", meaning: "I(−) aVF(+). RVH, PE, lateral MI, COPD." },
+        { wave: "Extreme axis", meaning: "I(−) aVF(−). Ventricular rhythm, severe disease, lead misplacement." },
+      ]},
+      { type: "insight", text: "Axis is least urgent but adds important context — confirms BBBs, suggests chamber enlargement, clues to PE or lung disease." }
+    ] },
+  { id: "cause-mechanism-finding", title: "Cause → Mechanism → Finding", subtitle: "The master framework", icon: "🔗",
+    content: [
+      { type: "concept", text: "Every EKG abnormality follows: CAUSE → MECHANISM → FINDING. Learn this chain and you'll never blindly memorize — you'll REASON through any pattern." },
+      { type: "mapping", items: [
+        { wave: "AFib", meaning: "Atrial remodeling → chaotic multi-focal firing → no P waves, irregular RR" },
+        { wave: "STEMI", meaning: "Coronary occlusion → cell death leaks ions → ST elevation (current of injury)" },
+        { wave: "Heart block", meaning: "AV node/His damage → impulse delayed/blocked → prolonged PR / dropped beats" },
+        { wave: "BBB", meaning: "Bundle branch damage → sequential ventricular depolarization → wide QRS" },
+        { wave: "Hyperkalemia", meaning: "Elevated K⁺ → altered membrane potential → peaked T → flat P → wide QRS → sine wave" },
+      ]},
+      { type: "insight", text: "For every rhythm: What CAUSED this? What MECHANISM does it create? How does that produce what I SEE? Answer these three and you truly understand the rhythm." }
+    ] },
+];
+
+const COMPARISONS = [
+  { a: "afib", b: "aflutter", title: "AFib vs AFlutter", keys: ["Baseline (chaotic vs sawtooth)", "Regularity (irregularly irregular vs regular)", "Atrial activity (disorganized vs organized circuit)"] },
+  { a: "stemi", b: "stdep", title: "STEMI vs Ischemia", keys: ["ST direction (elevation vs depression)", "Acuity (total occlusion vs partial)", "Urgency (cath lab NOW vs urgent eval)"] },
+  { a: "svt", b: "vtach", title: "SVT vs VTach", keys: ["QRS width (narrow vs wide)", "Origin (above vs below ventricles)", "Treatment (adenosine vs amiodarone/shock)"] },
+  { a: "hb2t1", b: "hb2t2", title: "Mobitz I vs Mobitz II", keys: ["PR pattern (lengthening vs constant)", "Block level (AV node vs infranodal)", "Prognosis (benign vs pacemaker)"] },
+  { a: "rbbb", b: "lbbb", title: "RBBB vs LBBB", keys: ["V1 pattern (rsR' vs QS/rS)", "V6 pattern (wide S vs notched R)", "Significance (may be normal vs always pathological)"] },
+  { a: "stach", b: "svt", title: "Sinus Tach vs SVT", keys: ["P waves (present vs absent/hidden)", "Onset (gradual vs sudden)", "Response to vagal (slows vs terminates)"] },
+  { a: "hyperK", b: "hypoK", title: "HyperK vs HypoK", keys: ["T waves (peaked vs flat)", "U wave (absent vs prominent)", "QRS (widened vs normal)"] },
+];
+
+const SCENARIOS = [
+  { vignette: "62yo male, crushing substernal chest pain radiating to left arm, diaphoretic, onset 30 min ago. BP 90/60.", rhythm: "stemi", nextStep: "Activate cath lab for emergent PCI. Aspirin, heparin, dual antiplatelet therapy.", difficulty: 1 },
+  { vignette: "78yo female found unresponsive. No pulse. Monitor shows chaotic undulating waveform, no identifiable complexes.", rhythm: "vfib", nextStep: "Immediate CPR + defibrillation (200J biphasic). ACLS cardiac arrest algorithm.", difficulty: 1 },
+  { vignette: "45yo male, palpitations started suddenly 2 hours ago. Rate 180, regular, narrow QRS, no P waves. Hemodynamically stable.", rhythm: "svt", nextStep: "Vagal maneuvers first. If fails → IV adenosine 6mg → 12mg. If unstable → synchronized cardioversion.", difficulty: 1 },
+  { vignette: "70yo female on dialysis, missed last 2 sessions. Weakness, near-syncope. K⁺ 7.2. Rate 45, wide QRS, no P waves, peaked T waves.", rhythm: "hyperK", nextStep: "IV calcium gluconate immediately. Then insulin + D50, albuterol, bicarb. Emergent dialysis.", difficulty: 2 },
+  { vignette: "82yo male, recurrent syncope. Rate 35. P waves regular at 80, QRS regular at 35. No relationship between P's and QRS.", rhythm: "hb3", nextStep: "Transcutaneous pacing. Atropine may be tried. Cardiology for permanent pacemaker.", difficulty: 2 },
+  { vignette: "55yo male found down, wide complex tachycardia at 200, BP 70/40, confused, diaphoretic. AV dissociation noted.", rhythm: "vtach", nextStep: "Unstable → immediate synchronized cardioversion. If pulseless → defibrillation + CPR per ACLS.", difficulty: 1 },
+];
+
+// --- SPACED REPETITION ---
+function createSRCard(rhythmId) { return { rhythmId, interval: 1, repetition: 0, easeFactor: 2.5, nextReview: Date.now(), lastGrade: null }; }
+function updateSR(card, grade) {
+  let { interval, repetition, easeFactor } = card;
+  if (grade < 1) { repetition = 0; interval = 1; }
+  else { if (repetition === 0) interval = 1; else if (repetition === 1) interval = 3; else interval = Math.round(interval * easeFactor); repetition += 1; }
+  easeFactor = Math.max(1.3, easeFactor + (0.1 - (3 - grade) * (0.08 + (3 - grade) * 0.02)));
+  return { ...card, interval, repetition, easeFactor, nextReview: Date.now() + interval * 60000, lastGrade: grade };
+}
+
+function initState() {
+  const saved = loadState();
+  const srCards = {};
+  RHYTHMS.filter(r => r.tier === 1).forEach(r => { srCards[r.id] = createSRCard(r.id); });
+  return {
+    currentTab: "dashboard", selectedFoundation: null, selectedRhythm: null, drillState: null, comparisonPair: null, scenarioState: null, searchQuery: "", selectedTier: 0,
+    foundationProgress: saved?.foundationProgress || {},
+    srCards: saved?.srCards || srCards,
+    drillHistory: saved?.drillHistory || [],
+    xp: saved?.xp || 0,
+    streak: saved?.streak || 0,
+    lastDrillDate: saved?.lastDrillDate || null,
+    totalDrills: saved?.totalDrills || 0,
+    correctDrills: saved?.correctDrills || 0,
+    masteredRhythms: saved?.masteredRhythms || [],
+  };
+}
+
+function reducer(state, action) {
+  let next = state;
+  switch (action.type) {
+    case "SET_TAB": next = { ...state, currentTab: action.tab }; break;
+    case "SET_FOUNDATION": next = { ...state, selectedFoundation: action.id, currentTab: "foundations" }; break;
+    case "COMPLETE_FOUNDATION": next = { ...state, foundationProgress: { ...state.foundationProgress, [action.id]: true }, xp: state.xp + 50 }; break;
+    case "SET_RHYTHM": next = { ...state, selectedRhythm: action.id, currentTab: "rhythms" }; break;
+    case "START_DRILL": {
+      const tier1 = RHYTHMS.filter(r => r.tier === 1);
+      const dueCards = Object.values(state.srCards).filter(c => c.nextReview <= Date.now());
+      const pool = dueCards.length > 0 ? dueCards : Object.values(state.srCards);
+      const card = pool[Math.floor(Math.random() * pool.length)];
+      const correct = RHYTHMS.find(r => r.id === card.rhythmId);
+      const wrongs = tier1.filter(r => r.id !== card.rhythmId).sort(() => Math.random() - 0.5).slice(0, 3);
+      const options = [correct, ...wrongs].sort(() => Math.random() - 0.5);
+      next = { ...state, drillState: { card, correct, options, answered: false, selected: null, startTime: Date.now() }, currentTab: "drill" }; break;
+    }
+    case "ANSWER_DRILL": {
+      const ds = state.drillState; const isCorrect = action.answerId === ds.correct.id;
+      const updatedCard = updateSR(ds.card, isCorrect ? 2 : 0);
+      const today = new Date().toDateString();
+      const streakBroken = state.lastDrillDate && state.lastDrillDate !== today && state.lastDrillDate !== new Date(Date.now() - 86400000).toDateString();
+      const newMastered = isCorrect && updatedCard.repetition >= 4 && !state.masteredRhythms.includes(ds.correct.id) ? [...state.masteredRhythms, ds.correct.id] : state.masteredRhythms;
+      next = { ...state, drillState: { ...ds, answered: true, selected: action.answerId }, srCards: { ...state.srCards, [updatedCard.rhythmId]: updatedCard },
+        xp: state.xp + (isCorrect ? 25 : 5), totalDrills: state.totalDrills + 1, correctDrills: state.correctDrills + (isCorrect ? 1 : 0),
+        streak: streakBroken ? 1 : (state.lastDrillDate === today ? state.streak : state.streak + 1), lastDrillDate: today, masteredRhythms: newMastered,
+        drillHistory: [...state.drillHistory, { rhythmId: ds.correct.id, correct: isCorrect, time: Date.now() - ds.startTime }] }; break;
+    }
+    case "SET_COMPARISON": next = { ...state, comparisonPair: action.pair, currentTab: "compare" }; break;
+    case "START_SCENARIO": {
+      const s = SCENARIOS[action.index != null ? action.index : Math.floor(Math.random() * SCENARIOS.length)];
+      next = { ...state, scenarioState: { scenario: s, answered: false, selected: null }, currentTab: "scenarios" }; break;
+    }
+    case "ANSWER_SCENARIO": next = { ...state, scenarioState: { ...state.scenarioState, answered: true, selected: action.answerId }, xp: state.xp + (action.answerId === state.scenarioState.scenario.rhythm ? 40 : 10) }; break;
+    case "SET_SEARCH": next = { ...state, searchQuery: action.q }; break;
+    case "SET_TIER": next = { ...state, selectedTier: action.tier }; break;
+    case "RESET_PROGRESS": next = { ...initState(), currentTab: "dashboard" }; localStorage.removeItem('ekg-mastery-save'); return next;
+    default: return state;
+  }
+  saveState(next);
+  return next;
+}
+
+// --- COMPONENTS ---
+function EKGGrid({ waveform, width=320, height=100, animate=false, color="#22d3ee" }) {
+  const gridLines = [];
+  const sX = width/20, sY = height/10;
+  for (let x=0;x<=width;x+=sX) gridLines.push("M"+x+",0 V"+height);
+  for (let y=0;y<=height;y+=sY) gridLines.push("M0,"+y+" H"+width);
+  const sp = waveform.replace(/(\d+\.?\d*),(\d+\.?\d*)/g, (_,x,y) => (parseFloat(x)/100)*width+","+(parseFloat(y)/100)*height);
+  return (
+    <svg viewBox={"0 0 "+width+" "+height} style={{width:"100%",maxWidth:width,height:"auto",background:"#0c1220",borderRadius:8,border:"1px solid #1a2744"}}>
+      <path d={gridLines.join(" ")} stroke="#1a2230" strokeWidth="0.5" fill="none"/>
+      <path d={sp} stroke={color} strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round"
+        style={animate?{strokeDasharray:1000,strokeDashoffset:1000,animation:"drawLine 2s ease forwards"}:{}}/>
+    </svg>
+  );
+}
+
+function WaveformLabeled({ waveform, width=600, height=160 }) {
+  const sp = waveform.replace(/(\d+\.?\d*),(\d+\.?\d*)/g, (_,x,y) => (parseFloat(x)/100)*width+","+(parseFloat(y)/100)*height);
+  const labels = [{x:.25,y:.05,text:"P",desc:"Atrial depolarization"},{x:.35,y:.7,text:"PR",desc:"AV node delay"},{x:.46,y:0,text:"QRS",desc:"Ventricular depolarization"},{x:.55,y:.25,text:"ST",desc:"Plateau phase"},{x:.68,y:.1,text:"T",desc:"Ventricular repolarization"}];
+  return (
+    <svg viewBox={"0 0 "+width+" "+(height+60)} style={{width:"100%",maxWidth:width,background:"#0c1220",borderRadius:8,border:"1px solid #1a2744"}}>
+      <path d={sp} stroke="#22d3ee" strokeWidth="2.5" fill="none" strokeLinecap="round"/>
+      {labels.map((l,i) => (
+        <g key={i}><line x1={l.x*width} y1={l.y*height+10} x2={l.x*width} y2={height+10} stroke="#475569" strokeWidth="1" strokeDasharray="4"/>
+        <text x={l.x*width} y={height+28} fill="#22d3ee" fontSize="13" fontWeight="700" textAnchor="middle" fontFamily="'JetBrains Mono',monospace">{l.text}</text>
+        <text x={l.x*width} y={height+44} fill="#94a3b8" fontSize="9" textAnchor="middle" fontFamily="'DM Sans',sans-serif">{l.desc}</text></g>
+      ))}
+    </svg>
+  );
+}
+
+function Dashboard({ state, dispatch }) {
+  const tier1 = RHYTHMS.filter(r => r.tier === 1);
+  const accuracy = state.totalDrills > 0 ? Math.round((state.correctDrills / state.totalDrills) * 100) : 0;
+  const fDone = Object.keys(state.foundationProgress).length;
+  const conf = Math.min(100, Math.round((fDone/FOUNDATIONS.length)*20 + (state.masteredRhythms.length/tier1.length)*50 + Math.min(accuracy,100)*0.3));
+  return (
+    <div style={{padding:"0 4px"}}>
+      <div style={{textAlign:"center",marginBottom:32}}><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:28,color:"#e2e8f0",margin:0,fontWeight:400}}>Your EKG Journey</h2><p style={{color:"#64748b",fontSize:14,marginTop:4}}>Master the 20% that covers 80% of clinical EKG interpretation</p></div>
+      <div style={{background:"linear-gradient(135deg,#0f172a,#1e293b)",borderRadius:16,padding:28,textAlign:"center",marginBottom:20,border:"1px solid #1e3a5f"}}>
+        <div style={{fontSize:52,fontWeight:700,fontFamily:"'JetBrains Mono',monospace",color:conf>70?"#22d3ee":conf>40?"#f59e0b":"#ef4444",lineHeight:1}}>{conf}%</div>
+        <div style={{color:"#94a3b8",fontSize:13,marginTop:6,letterSpacing:2,textTransform:"uppercase"}}>EKG Confidence Score</div>
+        <div style={{width:"100%",height:6,background:"#1e293b",borderRadius:3,marginTop:16,overflow:"hidden"}}><div style={{height:"100%",width:conf+"%",background:"linear-gradient(90deg,#0891b2,#22d3ee)",borderRadius:3,transition:"width 0.8s"}}/></div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:10,marginBottom:20}}>
+        {[{l:"XP",v:state.xp,c:"#a78bfa"},{l:"Streak",v:state.streak+"d",c:"#fb923c"},{l:"Accuracy",v:accuracy+"%",c:"#34d399"},{l:"Drills",v:state.totalDrills,c:"#22d3ee"}].map((s,i)=>(
+          <div key={i} style={{background:"#0f172a",borderRadius:12,padding:"14px 8px",textAlign:"center",border:"1px solid #1e293b"}}>
+            <div style={{fontSize:22,fontWeight:700,color:s.c,fontFamily:"'JetBrains Mono',monospace"}}>{s.v}</div>
+            <div style={{fontSize:11,color:"#64748b",marginTop:2,textTransform:"uppercase",letterSpacing:1}}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{background:"#0f172a",borderRadius:14,padding:20,marginBottom:20,border:"1px solid #1e293b"}}>
+        <h3 style={{color:"#e2e8f0",fontSize:15,margin:"0 0 16px",fontWeight:600}}>Learning Progress</h3>
+        {[{l:"Foundations",d:fDone,t:FOUNDATIONS.length,c:"#a78bfa"},{l:"Tier 1 Mastered",d:state.masteredRhythms.length,t:tier1.length,c:"#22d3ee"}].map((t,i)=>(
+          <div key={i} style={{marginBottom:14}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}><span style={{color:"#cbd5e1",fontSize:13}}>{t.l}</span><span style={{color:t.c,fontSize:13,fontFamily:"'JetBrains Mono',monospace"}}>{t.d}/{t.t}</span></div>
+            <div style={{height:6,background:"#1e293b",borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:(t.d/t.t)*100+"%",background:t.c,borderRadius:3,transition:"width 0.5s"}}/></div></div>
+        ))}
+      </div>
+      <div style={{background:"#0f172a",borderRadius:14,padding:20,border:"1px solid #1e293b",marginBottom:20}}>
+        <h3 style={{color:"#e2e8f0",fontSize:15,margin:"0 0 14px",fontWeight:600}}>Tier 1 Mastery Map</h3>
+        <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+          {tier1.map(r => { const m = state.masteredRhythms.includes(r.id); const p = state.srCards[r.id]?.repetition > 0; return (
+            <div key={r.id} onClick={()=>dispatch({type:"SET_RHYTHM",id:r.id})} style={{padding:"6px 12px",borderRadius:8,fontSize:12,cursor:"pointer",background:m?"#064e3b":p?"#1e293b":"#0f172a",color:m?"#34d399":p?"#94a3b8":"#475569",border:"1px solid "+(m?"#065f46":p?"#334155":"#1e293b"),transition:"all 0.2s"}}>{m?"✓ ":""}{r.name}</div>
+          ); })}
+        </div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+        {[{act:()=>dispatch({type:"SET_TAB",tab:"foundations"}),icon:"📚",t:"Foundations",s:"Learn first principles",bg:"linear-gradient(135deg,#312e81,#4338ca)",sc:"#a5b4fc"},
+          {act:()=>dispatch({type:"START_DRILL"}),icon:"⚡",t:"Quick Drill",s:"Spaced repetition",bg:"linear-gradient(135deg,#0c4a6e,#0284c7)",sc:"#7dd3fc"},
+          {act:()=>dispatch({type:"SET_TAB",tab:"rhythms"}),icon:"💓",t:"Rhythm Library",s:"Browse all patterns",bg:"linear-gradient(135deg,#134e4a,#0d9488)",sc:"#5eead4"},
+          {act:()=>dispatch({type:"START_SCENARIO"}),icon:"🏥",t:"Scenarios",s:"Clinical reasoning",bg:"linear-gradient(135deg,#713f12,#d97706)",sc:"#fde68a"}
+        ].map((b,i)=>(
+          <button key={i} onClick={b.act} style={{padding:16,background:b.bg,borderRadius:14,border:"none",cursor:"pointer",textAlign:"left",color:"#e2e8f0"}}>
+            <div style={{fontSize:20,marginBottom:4}}>{b.icon}</div><div style={{fontSize:14,fontWeight:600}}>{b.t}</div><div style={{fontSize:11,color:b.sc,marginTop:2}}>{b.s}</div>
+          </button>
+        ))}
+      </div>
+      <button onClick={()=>{if(confirm("Reset all progress? This cannot be undone."))dispatch({type:"RESET_PROGRESS"})}} style={{marginTop:24,padding:"10px 20px",background:"none",border:"1px solid #1e293b",borderRadius:8,color:"#475569",fontSize:12,cursor:"pointer",width:"100%"}}>Reset All Progress</button>
+    </div>
+  );
+}
+
+function FoundationsView({ state, dispatch }) {
+  const sel = state.selectedFoundation ? FOUNDATIONS.find(f=>f.id===state.selectedFoundation) : null;
+  if (sel) {
+    const done = state.foundationProgress[sel.id];
+    return (
+      <div className="fade-in" style={{padding:"0 4px"}}>
+        <button onClick={()=>dispatch({type:"SET_FOUNDATION",id:null})} style={{background:"none",border:"none",color:"#64748b",cursor:"pointer",fontSize:13,marginBottom:16,padding:0}}>← Back</button>
+        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:8}}><span style={{fontSize:28}}>{sel.icon}</span><div><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:24,color:"#e2e8f0",margin:0,fontWeight:400}}>{sel.title}</h2><p style={{color:"#64748b",fontSize:13,margin:0}}>{sel.subtitle}</p></div></div>
+        {sel.id==="electrical-heart" && <div style={{margin:"20px 0"}}><WaveformLabeled waveform={WAVEFORMS.nsr}/></div>}
+        <div style={{display:"flex",flexDirection:"column",gap:16,marginTop:20}}>
+          {sel.content.map((b,i) => {
+            if(b.type==="concept") return <div key={i} style={{background:"#0f172a",borderRadius:12,padding:18,borderLeft:"3px solid #6366f1"}}><p style={{color:"#cbd5e1",fontSize:14,lineHeight:1.7,margin:0}}>{b.text}</p></div>;
+            if(b.type==="keypoint") return <div key={i} style={{background:"#0f172a",borderRadius:12,padding:18,borderLeft:"3px solid #22d3ee"}}><div style={{color:"#22d3ee",fontSize:12,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>{b.label}</div><p style={{color:"#cbd5e1",fontSize:14,lineHeight:1.7,margin:0}}>{b.text}</p></div>;
+            if(b.type==="mapping") return <div key={i} style={{background:"#0f172a",borderRadius:12,padding:18}}>{b.items.map((it,j)=>(<div key={j} style={{display:"flex",gap:12,padding:"10px 0",borderBottom:j<b.items.length-1?"1px solid #1e293b":"none"}}><div style={{minWidth:100,color:"#22d3ee",fontSize:13,fontWeight:600,fontFamily:"'JetBrains Mono',monospace"}}>{it.wave}</div><div style={{color:"#94a3b8",fontSize:13,lineHeight:1.6}}>{it.meaning}</div></div>))}</div>;
+            if(b.type==="insight") return <div key={i} style={{background:"linear-gradient(135deg,#1e1b4b,#312e81)",borderRadius:12,padding:18,border:"1px solid #4338ca"}}><div style={{color:"#c4b5fd",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>💡 Key Insight</div><p style={{color:"#e2e8f0",fontSize:14,lineHeight:1.7,margin:0}}>{b.text}</p></div>;
+            return null;
+          })}
+        </div>
+        {!done && <button onClick={()=>dispatch({type:"COMPLETE_FOUNDATION",id:sel.id})} style={{width:"100%",marginTop:24,padding:14,background:"linear-gradient(135deg,#4338ca,#6366f1)",border:"none",borderRadius:12,color:"white",fontSize:15,fontWeight:600,cursor:"pointer"}}>Mark as Complete (+50 XP)</button>}
+        {done && <div style={{textAlign:"center",marginTop:24,color:"#34d399",fontSize:14}}>✓ Completed</div>}
+      </div>
+    );
+  }
+  return (
+    <div style={{padding:"0 4px"}}><div style={{textAlign:"center",marginBottom:24}}><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",margin:0,fontWeight:400}}>First Principles</h2><p style={{color:"#64748b",fontSize:13,marginTop:4}}>Understand WHY before memorizing WHAT</p></div>
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {FOUNDATIONS.map((f,i) => { const done=state.foundationProgress[f.id]; return (
+          <button key={f.id} onClick={()=>dispatch({type:"SET_FOUNDATION",id:f.id})} style={{display:"flex",alignItems:"center",gap:14,padding:16,background:"#0f172a",borderRadius:14,border:"1px solid "+(done?"#065f46":"#1e293b"),cursor:"pointer",textAlign:"left"}}>
+            <div style={{fontSize:28,width:44,height:44,display:"flex",alignItems:"center",justifyContent:"center",background:done?"#064e3b":"#1e293b",borderRadius:12}}>{f.icon}</div>
+            <div style={{flex:1}}><div style={{color:"#e2e8f0",fontSize:15,fontWeight:600}}>{f.title}</div><div style={{color:"#64748b",fontSize:12,marginTop:2}}>{f.subtitle}</div></div>
+            <div style={{fontSize:12,color:done?"#34d399":"#475569",fontFamily:"'JetBrains Mono',monospace"}}>{done?"✓":(i+1)+"/"+FOUNDATIONS.length}</div>
+          </button>
+        ); })}
+      </div>
+    </div>
+  );
+}
+
+function RhythmLibrary({ state, dispatch }) {
+  const sel = state.selectedRhythm ? RHYTHMS.find(r=>r.id===state.selectedRhythm) : null;
+  const urgC = {none:"#475569",low:"#34d399",moderate:"#f59e0b",high:"#f97316",critical:"#ef4444"};
+  const tC = {1:"#22d3ee",2:"#a78bfa",3:"#f59e0b"};
+  if (sel) return (
+    <div className="fade-in" style={{padding:"0 4px"}}>
+      <button onClick={()=>dispatch({type:"SET_RHYTHM",id:null})} style={{background:"none",border:"none",color:"#64748b",cursor:"pointer",fontSize:13,marginBottom:12,padding:0}}>← Back</button>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
+        <span style={{padding:"3px 10px",borderRadius:6,fontSize:11,fontWeight:700,background:tC[sel.tier]+"22",color:tC[sel.tier]}}>TIER {sel.tier}</span>
+        <span style={{padding:"3px 10px",borderRadius:6,fontSize:11,fontWeight:700,background:urgC[sel.urgency]+"22",color:urgC[sel.urgency],textTransform:"uppercase"}}>{sel.urgency==="none"?"benign":sel.urgency}</span>
+      </div>
+      <h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",margin:"8px 0 16px",fontWeight:400}}>{sel.name}</h2>
+      <EKGGrid waveform={sel.waveform} width={600} height={140} animate={true}/>
+      <div style={{background:"linear-gradient(135deg,#1e1b4b,#312e81)",borderRadius:12,padding:18,marginTop:16,border:"1px solid #4338ca"}}><div style={{color:"#c4b5fd",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>⚡ Why It Looks This Way</div><p style={{color:"#e2e8f0",fontSize:14,lineHeight:1.7,margin:0}}>{sel.physiology}</p></div>
+      <div style={{background:"#0f172a",borderRadius:12,padding:18,marginTop:12,border:"1px solid #1e293b"}}><div style={{color:"#22d3ee",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>Diagnostic Criteria</div>
+        {Object.entries(sel.criteria).map(([k,v])=>(<div key={k} style={{display:"flex",gap:12,padding:"6px 0",borderBottom:"1px solid #1e293b"}}><div style={{minWidth:80,color:"#64748b",fontSize:12,textTransform:"capitalize",fontFamily:"'JetBrains Mono',monospace"}}>{k}</div><div style={{color:"#cbd5e1",fontSize:13}}>{v}</div></div>))}</div>
+      <div style={{background:"#0f172a",borderRadius:12,padding:18,marginTop:12,borderLeft:"3px solid #f59e0b"}}><div style={{color:"#f59e0b",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>🎯 Quick ID Trick</div><p style={{color:"#cbd5e1",fontSize:14,lineHeight:1.6,margin:0}}>{sel.quickTrick}</p></div>
+      <div style={{background:"#0f172a",borderRadius:12,padding:18,marginTop:12,borderLeft:"3px solid "+urgC[sel.urgency]}}><div style={{color:urgC[sel.urgency],fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>Clinical Significance</div><p style={{color:"#cbd5e1",fontSize:14,lineHeight:1.6,margin:0}}>{sel.significance}</p></div>
+      <div style={{background:"#0f172a",borderRadius:12,padding:18,marginTop:12,borderLeft:"3px solid #64748b"}}><div style={{color:"#94a3b8",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>⚠️ Common Mimics</div><p style={{color:"#cbd5e1",fontSize:14,lineHeight:1.6,margin:0}}>{sel.mimics}</p></div>
+    </div>
+  );
+  const q = state.searchQuery.toLowerCase();
+  const tf = state.selectedTier;
+  const filtered = RHYTHMS.filter(r => (tf===0||r.tier===tf) && (!q||r.name.toLowerCase().includes(q)));
+  return (
+    <div style={{padding:"0 4px"}}><div style={{textAlign:"center",marginBottom:20}}><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",margin:0,fontWeight:400}}>Rhythm Library</h2></div>
+      <input value={state.searchQuery} onChange={e=>dispatch({type:"SET_SEARCH",q:e.target.value})} placeholder="Search rhythms..." style={{width:"100%",padding:"10px 14px",borderRadius:10,border:"1px solid #1e293b",background:"#0f172a",color:"#e2e8f0",fontSize:14,marginBottom:12,boxSizing:"border-box",outline:"none"}}/>
+      <div style={{display:"flex",gap:8,marginBottom:16}}>
+        {[{t:0,l:"All"},{t:1,l:"Tier 1"},{t:2,l:"Tier 2"},{t:3,l:"Tier 3"}].map(({t,l})=>(
+          <button key={t} onClick={()=>dispatch({type:"SET_TIER",tier:t})} style={{padding:"6px 14px",borderRadius:8,fontSize:12,fontWeight:600,border:"1px solid",cursor:"pointer",background:tf===t?"#1e293b":"transparent",color:tf===t?"#22d3ee":"#64748b",borderColor:tf===t?"#22d3ee":"#1e293b"}}>{l}</button>
+        ))}
+      </div>
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        {filtered.map(r=>(<button key={r.id} onClick={()=>dispatch({type:"SET_RHYTHM",id:r.id})} style={{display:"flex",alignItems:"center",gap:12,padding:12,background:"#0f172a",borderRadius:12,border:"1px solid #1e293b",cursor:"pointer",textAlign:"left"}}>
+          <div style={{flex:1}}><div style={{display:"flex",alignItems:"center",gap:8}}><span style={{color:"#e2e8f0",fontSize:14,fontWeight:500}}>{r.name}</span><span style={{fontSize:10,padding:"2px 6px",borderRadius:4,background:tC[r.tier]+"22",color:tC[r.tier],fontWeight:700}}>T{r.tier}</span></div></div>
+          <div style={{width:80}}><EKGGrid waveform={r.waveform} width={80} height={30}/></div>
+        </button>))}
+      </div>
+    </div>
+  );
+}
+
+function DrillMode({ state, dispatch }) {
+  const ds = state.drillState;
+  if (!ds) return (
+    <div style={{padding:"0 4px",textAlign:"center",paddingTop:60}}><div style={{fontSize:48,marginBottom:16}}>⚡</div><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",fontWeight:400}}>Spaced Repetition Drill</h2><p style={{color:"#64748b",fontSize:14,maxWidth:350,margin:"8px auto 24px"}}>Identify rhythms against the clock. Missed rhythms come back sooner.</p>
+      <button onClick={()=>dispatch({type:"START_DRILL"})} style={{padding:"14px 40px",background:"linear-gradient(135deg,#0284c7,#22d3ee)",border:"none",borderRadius:12,color:"white",fontSize:16,fontWeight:600,cursor:"pointer"}}>Start Drilling</button></div>
+  );
+  const ok = ds.selected===ds.correct.id;
+  return (
+    <div style={{padding:"0 4px"}}><div style={{textAlign:"center",marginBottom:12}}><span style={{color:"#64748b",fontSize:12,textTransform:"uppercase",letterSpacing:2}}>Identify This Rhythm</span></div>
+      <EKGGrid waveform={ds.correct.waveform} width={600} height={150} animate={!ds.answered} color={ds.answered?(ok?"#34d399":"#ef4444"):"#22d3ee"}/>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginTop:20}}>
+        {ds.options.map(o => { let bg="#0f172a",bc="#1e293b",c="#e2e8f0"; if(ds.answered){if(o.id===ds.correct.id){bg="#064e3b";bc="#065f46";c="#34d399";}else if(o.id===ds.selected){bg="#7f1d1d";bc="#991b1b";c="#fca5a5";}else c="#475569";} return (
+          <button key={o.id} onClick={()=>!ds.answered&&dispatch({type:"ANSWER_DRILL",answerId:o.id})} style={{padding:14,borderRadius:12,border:"1px solid "+bc,background:bg,color:c,fontSize:13,fontWeight:500,cursor:ds.answered?"default":"pointer",transition:"all 0.2s"}}>{o.name}</button>
+        ); })}
+      </div>
+      {ds.answered && <div style={{marginTop:20}}>
+        <div style={{background:ok?"#064e3b":"#7f1d1d",borderRadius:12,padding:16,border:"1px solid "+(ok?"#065f46":"#991b1b")}}>
+          <div style={{color:ok?"#34d399":"#fca5a5",fontWeight:700,fontSize:15,marginBottom:8}}>{ok?"✓ Correct!":"✗ Incorrect — it's "+ds.correct.name}</div>
+          <p style={{color:"#cbd5e1",fontSize:13,lineHeight:1.6,margin:0}}>{ds.correct.physiology}</p></div>
+        <div style={{display:"flex",gap:10,marginTop:14}}>
+          <button onClick={()=>dispatch({type:"START_DRILL"})} style={{flex:1,padding:14,background:"linear-gradient(135deg,#0284c7,#22d3ee)",border:"none",borderRadius:12,color:"white",fontSize:14,fontWeight:600,cursor:"pointer"}}>Next →</button>
+          <button onClick={()=>dispatch({type:"SET_RHYTHM",id:ds.correct.id})} style={{padding:"14px 20px",background:"#1e293b",border:"1px solid #334155",borderRadius:12,color:"#94a3b8",fontSize:13,cursor:"pointer"}}>Study</button>
+        </div></div>}
+    </div>
+  );
+}
+
+function CompareView({ state, dispatch }) {
+  const pair = state.comparisonPair ? COMPARISONS.find(c=>c.a+"-"+c.b===state.comparisonPair) : null;
+  if (pair) { const rA=RHYTHMS.find(r=>r.id===pair.a), rB=RHYTHMS.find(r=>r.id===pair.b); return (
+    <div className="fade-in" style={{padding:"0 4px"}}>
+      <button onClick={()=>dispatch({type:"SET_COMPARISON",pair:null})} style={{background:"none",border:"none",color:"#64748b",cursor:"pointer",fontSize:13,marginBottom:16,padding:0}}>← Back</button>
+      <h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:24,color:"#e2e8f0",margin:"0 0 20px",fontWeight:400,textAlign:"center"}}>{pair.title}</h2>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}>
+        <div><div style={{color:"#22d3ee",fontSize:14,fontWeight:600,marginBottom:8,textAlign:"center"}}>{rA.name}</div><EKGGrid waveform={rA.waveform} width={300} height={100} color="#22d3ee"/>
+          <div style={{marginTop:8}}>{Object.entries(rA.criteria).map(([k,v])=>(<div key={k} style={{fontSize:11,color:"#94a3b8",padding:"3px 0"}}><span style={{color:"#22d3ee",fontFamily:"'JetBrains Mono',monospace"}}>{k}:</span> {v}</div>))}</div></div>
+        <div><div style={{color:"#f59e0b",fontSize:14,fontWeight:600,marginBottom:8,textAlign:"center"}}>{rB.name}</div><EKGGrid waveform={rB.waveform} width={300} height={100} color="#f59e0b"/>
+          <div style={{marginTop:8}}>{Object.entries(rB.criteria).map(([k,v])=>(<div key={k} style={{fontSize:11,color:"#94a3b8",padding:"3px 0"}}><span style={{color:"#f59e0b",fontFamily:"'JetBrains Mono',monospace"}}>{k}:</span> {v}</div>))}</div></div>
+      </div>
+      <div style={{background:"#0f172a",borderRadius:12,padding:18,marginTop:20,border:"1px solid #1e293b"}}><div style={{color:"#e2e8f0",fontSize:13,fontWeight:700,marginBottom:10}}>Key Differences</div>
+        {pair.keys.map((k,i)=>(<div key={i} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 0",borderBottom:i<pair.keys.length-1?"1px solid #1e293b":"none"}}><div style={{width:6,height:6,borderRadius:3,background:"#a78bfa",flexShrink:0}}/><span style={{color:"#cbd5e1",fontSize:13}}>{k}</span></div>))}</div>
+    </div>
+  ); }
+  return (
+    <div style={{padding:"0 4px"}}><div style={{textAlign:"center",marginBottom:20}}><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",margin:0,fontWeight:400}}>Side-by-Side Comparison</h2></div>
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {COMPARISONS.map(c=>(<button key={c.a+"-"+c.b} onClick={()=>dispatch({type:"SET_COMPARISON",pair:c.a+"-"+c.b})} style={{display:"flex",alignItems:"center",gap:12,padding:14,background:"#0f172a",borderRadius:12,border:"1px solid #1e293b",cursor:"pointer",textAlign:"left"}}>
+          <div style={{flex:1}}><div style={{color:"#e2e8f0",fontSize:14,fontWeight:500}}>{c.title}</div><div style={{color:"#64748b",fontSize:11,marginTop:2}}>{c.keys[0]}</div></div><span style={{color:"#475569",fontSize:18}}>→</span>
+        </button>))}
+      </div>
+    </div>
+  );
+}
+
+function ScenarioView({ state, dispatch }) {
+  const ss = state.scenarioState;
+  if (!ss) return (
+    <div style={{padding:"0 4px",textAlign:"center",paddingTop:60}}><div style={{fontSize:48,marginBottom:16}}>🏥</div><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",fontWeight:400}}>Clinical Scenarios</h2><p style={{color:"#64748b",fontSize:14,maxWidth:350,margin:"8px auto 24px"}}>Patient walks in. You see the EKG. What's the rhythm and what do you do?</p>
+      <button onClick={()=>dispatch({type:"START_SCENARIO"})} style={{padding:"14px 40px",background:"linear-gradient(135deg,#d97706,#f59e0b)",border:"none",borderRadius:12,color:"white",fontSize:16,fontWeight:600,cursor:"pointer"}}>Start Scenario</button></div>
+  );
+  const {scenario,answered,selected}=ss; const rhythm=RHYTHMS.find(r=>r.id===scenario.rhythm); const ok=selected===scenario.rhythm;
+  const tier1=RHYTHMS.filter(r=>r.tier===1);
+  // Build options ensuring correct answer is included
+  const optsSet = new Set();
+  optsSet.add(scenario.rhythm);
+  const shuffled = [...tier1].sort(()=>Math.random()-0.5);
+  for (const r of shuffled) { if (optsSet.size >= 4) break; optsSet.add(r.id); }
+  const opts = [...optsSet].sort(()=>Math.random()-0.5).map(id=>RHYTHMS.find(r=>r.id===id));
+
+  return (
+    <div style={{padding:"0 4px"}}>
+      <div style={{background:"linear-gradient(135deg,#451a03,#78350f)",borderRadius:14,padding:20,marginBottom:16,border:"1px solid #92400e"}}><div style={{color:"#fde68a",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1.5,marginBottom:8}}>📋 Clinical Vignette</div><p style={{color:"#fef3c7",fontSize:14,lineHeight:1.7,margin:0}}>{scenario.vignette}</p></div>
+      <EKGGrid waveform={rhythm.waveform} width={600} height={140} animate={!answered} color={answered?(ok?"#34d399":"#ef4444"):"#f59e0b"}/>
+      <div style={{color:"#94a3b8",fontSize:13,textAlign:"center",margin:"14px 0 10px"}}>What is this rhythm?</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {opts.map(o => { let bg="#0f172a",bc="#1e293b",c="#e2e8f0"; if(answered){if(o.id===scenario.rhythm){bg="#064e3b";bc="#065f46";c="#34d399";}else if(o.id===selected){bg="#7f1d1d";bc="#991b1b";c="#fca5a5";}else c="#475569";} return (
+          <button key={o.id} onClick={()=>!answered&&dispatch({type:"ANSWER_SCENARIO",answerId:o.id})} style={{padding:12,borderRadius:10,border:"1px solid "+bc,background:bg,color:c,fontSize:13,cursor:answered?"default":"pointer"}}>{o.name}</button>
+        ); })}
+      </div>
+      {answered && <div style={{marginTop:16}}>
+        <div style={{background:"#0f172a",borderRadius:12,padding:16,border:"1px solid #1e293b"}}>
+          <div style={{color:"#22d3ee",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>Correct: {rhythm.name}</div>
+          <div style={{color:"#f59e0b",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginTop:12,marginBottom:6}}>Next Step</div>
+          <p style={{color:"#cbd5e1",fontSize:13,lineHeight:1.6,margin:0}}>{scenario.nextStep}</p></div>
+        <button onClick={()=>dispatch({type:"START_SCENARIO"})} style={{width:"100%",marginTop:14,padding:14,background:"linear-gradient(135deg,#d97706,#f59e0b)",border:"none",borderRadius:12,color:"white",fontSize:14,fontWeight:600,cursor:"pointer"}}>Next Scenario →</button></div>}
+    </div>
+  );
+}
+
+function QuickRef({ state, dispatch }) {
+  const q=state.searchQuery.toLowerCase();
+  const filtered=RHYTHMS.filter(r=>!q||r.name.toLowerCase().includes(q));
+  const uo={critical:0,high:1,moderate:2,low:3,none:4};
+  const sorted=[...filtered].sort((a,b)=>uo[a.urgency]-uo[b.urgency]);
+  const urgC={none:"#475569",low:"#34d399",moderate:"#f59e0b",high:"#f97316",critical:"#ef4444"};
+  return (
+    <div style={{padding:"0 4px"}}><div style={{textAlign:"center",marginBottom:16}}><h2 style={{fontFamily:"'Instrument Serif',serif",fontSize:26,color:"#e2e8f0",margin:0,fontWeight:400}}>Stat Call Quick Ref</h2><p style={{color:"#64748b",fontSize:13,marginTop:4}}>Sorted by clinical urgency</p></div>
+      <input value={state.searchQuery} onChange={e=>dispatch({type:"SET_SEARCH",q:e.target.value})} placeholder="Search..." style={{width:"100%",padding:"10px 14px",borderRadius:10,border:"1px solid #1e293b",background:"#0f172a",color:"#e2e8f0",fontSize:14,marginBottom:12,boxSizing:"border-box",outline:"none"}}/>
+      <div style={{display:"flex",flexDirection:"column",gap:6}}>
+        {sorted.map(r=>(<button key={r.id} onClick={()=>dispatch({type:"SET_RHYTHM",id:r.id})} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",background:"#0f172a",borderRadius:10,border:"1px solid #1e293b",cursor:"pointer",textAlign:"left"}}>
+          <div style={{width:8,height:8,borderRadius:4,background:urgC[r.urgency],flexShrink:0}}/><div style={{flex:1,color:"#e2e8f0",fontSize:13}}>{r.name}</div><div style={{color:"#64748b",fontSize:11,fontFamily:"'JetBrains Mono',monospace"}}>{r.criteria.rate}</div>
+        </button>))}
+      </div>
+    </div>
+  );
+}
+
+// --- MAIN APP ---
+function EKGMastery() {
+  const [state, dispatch] = useReducer(reducer, null, initState);
+  const tabs = [{id:"dashboard",label:"Home",icon:"◉"},{id:"foundations",label:"Learn",icon:"📚"},{id:"rhythms",label:"Rhythms",icon:"💓"},{id:"drill",label:"Drill",icon:"⚡"},{id:"compare",label:"Compare",icon:"⇆"},{id:"scenarios",label:"Cases",icon:"🏥"},{id:"quickref",label:"Ref",icon:"📋"}];
+  return (
+    <div style={{fontFamily:"'DM Sans',sans-serif",background:"#080e1a",minHeight:"100vh",color:"#e2e8f0",display:"flex",flexDirection:"column"}}>
+      <div style={{padding:"16px 20px 12px",borderBottom:"1px solid #1e293b",background:"#0a1020",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <div style={{width:32,height:32,borderRadius:8,background:"linear-gradient(135deg,#0891b2,#22d3ee)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>♥</div>
+          <div><div style={{fontSize:16,fontWeight:700,color:"#e2e8f0",letterSpacing:-0.5}}>EKG Mastery</div><div style={{fontSize:10,color:"#475569",letterSpacing:1,textTransform:"uppercase"}}>First Principles • 80/20</div></div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <span style={{fontSize:12,color:"#a78bfa",fontFamily:"'JetBrains Mono',monospace"}}>{state.xp} XP</span>
+          {state.streak>0&&<span style={{fontSize:12,color:"#fb923c",fontFamily:"'JetBrains Mono',monospace"}}>🔥{state.streak}</span>}
+        </div>
+      </div>
+      <div style={{flex:1,overflowY:"auto",padding:"20px 16px 100px"}}>
+        {state.currentTab==="dashboard"&&<Dashboard state={state} dispatch={dispatch}/>}
+        {state.currentTab==="foundations"&&<FoundationsView state={state} dispatch={dispatch}/>}
+        {state.currentTab==="rhythms"&&<RhythmLibrary state={state} dispatch={dispatch}/>}
+        {state.currentTab==="drill"&&<DrillMode state={state} dispatch={dispatch}/>}
+        {state.currentTab==="compare"&&<CompareView state={state} dispatch={dispatch}/>}
+        {state.currentTab==="scenarios"&&<ScenarioView state={state} dispatch={dispatch}/>}
+        {state.currentTab==="quickref"&&<QuickRef state={state} dispatch={dispatch}/>}
+      </div>
+      <div style={{position:"fixed",bottom:0,left:0,right:0,background:"#0a1020",borderTop:"1px solid #1e293b",display:"flex",justifyContent:"space-around",padding:"8px 0 12px",zIndex:100}}>
+        {tabs.map(t=>(<button key={t.id} onClick={()=>dispatch({type:"SET_TAB",tab:t.id})} style={{background:"none",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"4px 6px",minWidth:44,color:state.currentTab===t.id?"#22d3ee":"#475569",transition:"color 0.2s"}}>
+          <span style={{fontSize:16}}>{t.icon}</span><span style={{fontSize:9,fontWeight:600,letterSpacing:0.5}}>{t.label}</span>
+        </button>))}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<EKGMastery/>);
+</script>
+</body>
+</html>
